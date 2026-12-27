@@ -1,0 +1,41 @@
+seed,configuration,gps_rmse_m,position_rmse_m,velocity_rmse_mps,heading_rmse_deg
+1,GNSS,2.8376,0.8075,0.1734,5.0061
+1,GNSS + heading,2.8376,0.7861,0.1582,0.5126
+1,GNSS + heading + constraints,2.8376,0.3957,0.0666,0.5054
+1,GNSS + heading + constraints + wheel odometry,2.8376,0.2039,0.0346,0.5053
+2,GNSS,2.8419,0.7491,0.1636,4.9340
+2,GNSS + heading,2.8419,0.7350,0.1468,0.5520
+2,GNSS + heading + constraints,2.8419,0.4202,0.0702,0.5418
+2,GNSS + heading + constraints + wheel odometry,2.8419,0.1930,0.0336,0.5393
+3,GNSS,2.8315,0.7531,0.1777,7.8675
+3,GNSS + heading,2.8315,0.7351,0.1499,0.5514
+3,GNSS + heading + constraints,2.8315,0.3958,0.0714,0.5414
+3,GNSS + heading + constraints + wheel odometry,2.8315,0.1777,0.0338,0.5424
+4,GNSS,2.8270,0.8140,0.1754,4.4970
+4,GNSS + heading,2.8270,0.7995,0.1651,0.5282
+4,GNSS + heading + constraints,2.8270,0.4093,0.0771,0.5167
+4,GNSS + heading + constraints + wheel odometry,2.8270,0.2386,0.0348,0.5142
+5,GNSS,2.8017,0.7693,0.1607,5.3490
+5,GNSS + heading,2.8017,0.7623,0.1495,0.5282
+5,GNSS + heading + constraints,2.8017,0.4643,0.0771,0.5207
+5,GNSS + heading + constraints + wheel odometry,2.8017,0.2209,0.0344,0.5187
+6,GNSS,2.8007,0.7906,0.1712,5.2112
+6,GNSS + heading,2.8007,0.7761,0.1599,0.5480
+6,GNSS + heading + constraints,2.8007,0.4675,0.0719,0.5365
+6,GNSS + heading + constraints + wheel odometry,2.8007,0.1707,0.0345,0.5385
+7,GNSS,2.8637,0.8122,0.1763,5.9902
+7,GNSS + heading,2.8637,0.7934,0.1576,0.5253
+7,GNSS + heading + constraints,2.8637,0.4896,0.0686,0.5182
+7,GNSS + heading + constraints + wheel odometry,2.8637,0.2076,0.0341,0.5176
+8,GNSS,2.7964,0.7633,0.1779,8.9163
+8,GNSS + heading,2.7964,0.7354,0.1487,0.4963
+8,GNSS + heading + constraints,2.7964,0.4587,0.0686,0.4869
+8,GNSS + heading + constraints + wheel odometry,2.7964,0.1428,0.0338,0.4872
+9,GNSS,2.8110,0.7565,0.1644,5.6537
+9,GNSS + heading,2.8110,0.7455,0.1495,0.5446
+9,GNSS + heading + constraints,2.8110,0.4253,0.0688,0.5347
+9,GNSS + heading + constraints + wheel odometry,2.8110,0.1477,0.0341,0.5367
+10,GNSS,2.8187,0.7285,0.1562,4.3127
+10,GNSS + heading,2.8187,0.7163,0.1422,0.5052
+10,GNSS + heading + constraints,2.8187,0.4411,0.0719,0.4971
+10,GNSS + heading + constraints + wheel odometry,2.8187,0.2126,0.0342,0.4970

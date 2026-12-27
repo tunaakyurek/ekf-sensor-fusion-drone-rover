@@ -1,0 +1,22 @@
+flight,autopilot_source,use,duration_s,imu_samples,gnss_fixes,max_height_m,roll0_deg,pitch0_deg,yaw0_deg
+flight_01,not recorded,tuning,58.0,2902,157,5.9,-0.97,1.29,-3.28
+flight_02,external,tuning,150.3,7232,403,20.3,-0.97,1.28,-3.34
+flight_03,external,tuning,51.5,2576,141,5.9,-0.99,1.30,-3.37
+flight_04,external,tuning,48.1,2407,130,7.5,-0.98,1.25,-3.17
+flight_05,observer,tuning,50.6,2530,135,2.3,-0.99,1.29,-3.32
+flight_06,observer,evaluation,49.6,2480,137,2.3,-0.97,1.28,-3.41
+flight_07,observer,evaluation,49.5,2478,137,2.3,-0.99,1.30,-3.36
+flight_08,external,evaluation,84.2,4164,233,7.9,-0.98,1.25,-3.17
+flight_09,external,evaluation,92.7,4588,257,8.0,-0.98,1.26,-3.20
+flight_10,external,evaluation,66.2,3311,184,8.1,-0.99,1.31,-3.34
+flight_11,external,evaluation,59.6,2979,162,8.1,-0.97,1.28,-3.36
+flight_12,external,evaluation,36.3,1816,100,4.4,-0.99,1.30,-3.32
+flight_13,observer,evaluation,48.2,2411,132,2.3,-1.00,1.26,-3.22
+flight_14,observer,evaluation,64.5,3223,177,2.3,-0.99,1.26,-3.22
+flight_15,observer,evaluation,50.1,2510,137,2.3,-0.96,1.28,-3.33
+flight_16,observer,evaluation,50.0,2502,140,2.3,-0.99,1.26,-3.24
+flight_17,observer,evaluation,49.4,2470,134,2.3,-0.99,1.31,-3.34
+flight_18,observer,evaluation,37.4,1859,104,2.7,-0.97,1.27,-3.31
+flight_19,observer,evaluation,67.1,3157,196,2.7,-0.98,1.29,-3.23
+flight_20,observer,evaluation,49.1,2453,135,2.4,-0.98,1.28,-3.32
+flight_21,observer,evaluation,55.1,2715,147,2.4,-0.99,1.31,-3.29

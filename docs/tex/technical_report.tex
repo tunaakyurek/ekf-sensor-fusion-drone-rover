@@ -1,0 +1,555 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,microtype}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{parskip}
+\usepackage{amsmath,amssymb,mathtools,bm}
+\usepackage{siunitx}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{enumitem}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage[section,below]{placeins}
+\usepackage{xcolor}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black,citecolor=blue!50!black]{hyperref}
+\hypersetup{pdftitle={Kalman Filter Sensor Fusion for Drone and Rover State Estimation},pdfauthor={Tuna Akyürek}}
+\setcounter{tocdepth}{1}
+\setlist{topsep=2pt,itemsep=2pt,parsep=0pt}
+\graphicspath{{../../results/figures/}}
+
+\newcommand{\T}{^{\mathsf T}}
+\newcommand{\m}[1]{\bm{#1}}
+\newcommand{\I}{\m{I}}
+\newcommand{\C}{\m{C}}
+\newcommand{\dt}{\Delta t}
+\renewcommand{\arraystretch}{1.12}
+\DeclareMathOperator{\diag}{diag}
+\DeclareMathOperator{\blkdiag}{blkdiag}
+\DeclareMathOperator{\wrap}{wrap}
+\DeclareMathOperator{\atantwo}{atan2}
+\newcommand{\file}[1]{\texttt{\detokenize{#1}}}
+
+\title{Kalman Filter Sensor Fusion for\\ Drone and Rover State Estimation}
+\author{Tuna Akyürek}
+\date{Research internship at Aalto University, July to September 2025\\[2pt]
+\normalsize Supervisor: Prof.\ Simo Särkkä \qquad Advisor: Dr.\ Kundan Kumar}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+This report describes extended Kalman filters that estimate the motion of a
+multirotor and of a small ground robot from low-cost inertial and satellite
+sensors. The aerial filters are studied in a closed-loop simulation in which the
+controller flies on the estimate itself. Over ten seeded missions the position error is
+\SI{0.33}{m} RMS against \SI{1.95}{m} for the raw GNSS fixes, and an extended filter
+matches an unscented one at about one sixth of the computing time. An
+error-state filter is then run on the raw sensor streams of the PX4 autopilot in Gazebo: over
+16 flights that were not used for tuning, its median position error is \SI{0.08}{m}, against
+\SI{0.32}{m} when the last GNSS fix is held. The two
+Holybro drone kits ordered for the project never arrived, so the real-time tests moved to a DJI RoboMaster~S1 rover: the
+ground filter ran on a Raspberry~Pi~4 at about \SI{47}{Hz}, with an iPhone supplying the sensor data
+that the closed robot does not make available. When eight recorded drives around a small
+square are replayed through the refined filter, motion constraints bring the end of the estimated path to within
+\SI{0.20}{m} of its start (median \SI{0.11}{m}), where the same IMU data
+without constraints drift by \SIrange{7}{21}{m}.
+\end{abstract}
+
+\tableofcontents
+
+\section{Introduction}
+
+A vehicle that moves on its own must know where it is, how fast it moves and which
+way it points. No single low-cost sensor provides this. Inertial sensors are fast
+but drift within seconds; satellite positioning does not drift but is slow and noisy.
+Sensor fusion combines them, and the Kalman filter is the standard tool for doing so.
+
+This is my individual research project from a research internship at the
+Department of Electrical Engineering and Automation, Aalto University, Espoo, Finland. Prof.\ Simo
+Särkkä supervised the internship and Dr.\ Kundan Kumar advised me during it. I began with a survey of
+Bayesian filtering and inertial navigation, derived the models used here, and then built the simulations
+and the robot system.
+
+The original plan was to run a self-written filter on real multirotors. Ready-made consumer drones do not
+expose raw IMU data, their built-in Kalman filters cannot be replaced, and they do not allow onboard
+computing. In the first weeks I therefore worked out what hardware the implementation would need,
+surveyed flight controllers, airframes and components within our constraints, and proposed an open setup
+of two Holybro kits: a QAV250 with a Pixhawk~6C mini and an S500~V2 with a Pixhawk~6C. The purchase
+was planned together with Dr.\ Kumar and Prof.\ Särkkä, and the kits were ordered. Both include an M10 GNSS module and a \SI{433}{MHz} telemetry radio, and each was to
+carry a Raspberry~Pi~4 with a camera module as companion computer. All sensor data would have come
+from the drones themselves; a smartphone was not part of this plan.
+
+The two kits never arrived. The theory and the simulations were well advanced
+by then, so we agreed that I would continue on a platform that could be deployed quickly, the DJI
+RoboMaster~S1. It is a closed system whose internal sensor data could not be read out directly. A
+smartphone on the robot therefore took over the sensing and the wireless link to the Raspberry~Pi. The
+project followed two tracks:
+
+\begin{description}[leftmargin=1.5em]
+  \item[Aerial track, in simulation.] Filters with 9 and 15 states for a multirotor.
+  \item[Ground track, on hardware.] An 8-state filter for a wheeled robot, first in
+  simulation and then in real time on the RoboMaster~S1.
+\end{description}
+
+The aerial track has two stages: a simulation written from scratch, in which filters can be
+compared under controlled conditions, and an error-state filter that runs as a ROS node
+beside the PX4 autopilot in Gazebo. The filter was not flown on a real drone.
+
+\section{Filtering framework}
+
+The notation follows Särkkä and Svensson~\cite{sarkka2023bayesian}. The state $\m x_k$ evolves
+and is observed as
+\begin{align}
+  \m x_k &= \m f(\m x_{k-1},\m u_{k-1}) + \m q_{k-1}, & \m q_{k-1}&\sim\mathcal N(\m 0,\m Q_{k-1}),\\
+  \m y_k &= \m h(\m x_k) + \m r_k, & \m r_k&\sim\mathcal N(\m 0,\m R_k).
+\end{align}
+The filter carries a mean $\m m_k$ and a covariance $\m P_k$; a superscript minus marks the
+predicted value.
+
+\paragraph{Prediction.}
+\begin{equation}
+  \m m_k^- = \m f(\m m_{k-1},\m u_{k-1}),\qquad
+  \m P_k^- = \m F_{k-1}\m P_{k-1}\m F_{k-1}\T + \m Q_{k-1},\qquad
+  \m F_{k-1} = \left.\frac{\partial \m f}{\partial \m x}\right|_{\m m_{k-1}} .
+  \label{eq:predict}
+\end{equation}
+
+\paragraph{Update.} With $\m H_k = \partial\m h/\partial\m x$ evaluated at $\m m_k^-$,
+\begin{align}
+  \m v_k &= \m y_k - \m h(\m m_k^-), &
+  \m S_k &= \m H_k\m P_k^-\m H_k\T + \m R_k, &
+  \m K_k &= \m P_k^-\m H_k\T\m S_k^{-1},
+\end{align}
+\begin{equation}
+  \m m_k = \m m_k^- + \m K_k\m v_k,\qquad
+  \m P_k = (\I-\m K_k\m H_k)\m P_k^-(\I-\m K_k\m H_k)\T + \m K_k\m R_k\m K_k\T .
+  \label{eq:joseph}
+\end{equation}
+The covariance uses the Joseph form, which stays symmetric and positive under
+rounding (Appendix~\ref{app:joseph}).
+
+\paragraph{Asynchronous sensors.} Only an IMU sample advances time. Every other sensor is
+applied on arrival as an update, one after another. Two sensors that arrive together
+therefore share one prediction, and process noise is added exactly once per IMU step.
+
+\paragraph{Angles.} Innovations and states that contain angles are wrapped to
+$(-\pi,\pi]$.
+
+\section{Ground robot: 8-state filter}
+\label{sec:rover}
+
+\subsection{State and process model}
+\begin{equation}
+  \m x = \begin{bmatrix}p_x & p_y & \theta & v_x & v_y & b_{ax} & b_{ay} & b_\omega\end{bmatrix}\T,
+  \qquad
+  \m u = \begin{bmatrix}a_x & a_y & \omega\end{bmatrix}\T .
+\end{equation}
+Position and velocity are in the local world frame, the biases are in the body frame and
+$\theta$ is the heading. With $a_x'=a_x-b_{ax}$ and $a_y'=a_y-b_{ay}$,
+\begin{equation}
+  \m f(\m x,\m u)=
+  \begin{bmatrix}
+    p_x+v_x\dt\\ p_y+v_y\dt\\ \theta+(\omega-b_\omega)\dt\\
+    v_x+(a_x'\cos\theta-a_y'\sin\theta)\dt\\
+    v_y+(a_x'\sin\theta+a_y'\cos\theta)\dt\\
+    b_{ax}\\ b_{ay}\\ b_\omega
+  \end{bmatrix},
+\end{equation}
+\begin{equation}
+  \m F=
+  \begin{bmatrix}
+    1&0&0&\dt&0&0&0&0\\
+    0&1&0&0&\dt&0&0&0\\
+    0&0&1&0&0&0&0&-\dt\\
+    0&0&-(a_x'\sin\theta+a_y'\cos\theta)\dt&1&0&-\dt\cos\theta&\dt\sin\theta&0\\
+    0&0&(a_x'\cos\theta-a_y'\sin\theta)\dt&0&1&-\dt\sin\theta&-\dt\cos\theta&0\\
+    0&0&0&0&0&1&0&0\\
+    0&0&0&0&0&0&1&0\\
+    0&0&0&0&0&0&0&1
+  \end{bmatrix}.
+\end{equation}
+White acceleration noise with density $q_a$ couples position and velocity:
+\begin{equation}
+  \m Q_{(p,v)}=q_a\begin{bmatrix}\tfrac{\dt^3}{3}\I_2&\tfrac{\dt^2}{2}\I_2\\[2pt]
+  \tfrac{\dt^2}{2}\I_2&\dt\,\I_2\end{bmatrix},\qquad
+  Q_\theta=q_\omega\dt,\qquad \m Q_{b_a}=q_{b_a}\dt\,\I_2,\qquad Q_{b_\omega}=q_{b_\omega}\dt .
+\end{equation}
+
+\subsection{Measurements}
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+Source & $\m h(\m x)$ & Non-zero entries of $\m H$\\
+\midrule
+GNSS position & $[p_x,\;p_y]\T$ & $\I_2$ on $(p_x,p_y)$\\
+GNSS velocity & $[v_x,\;v_y]\T$ & $\I_2$ on $(v_x,v_y)$\\
+Heading (magnetometer, GNSS course) & $\theta$ & $1$ on $\theta$\\
+Wheel odometry & $\C(\theta)\T[v_x,\;v_y]\T$ & see below\\
+\bottomrule
+\end{tabular}
+\end{center}
+Here $\C(\theta)$ rotates body to world. For wheel odometry,
+\begin{equation}
+  \m H_{\mathrm{odom}}=\begin{bmatrix}
+  0&0&-v_x\sin\theta+v_y\cos\theta&\cos\theta&\sin\theta&0&0&0\\
+  0&0&-v_x\cos\theta-v_y\sin\theta&-\sin\theta&\cos\theta&0&0&0\end{bmatrix}.
+\end{equation}
+
+\subsection{Motion constraints}
+Knowledge about how the robot moves enters the filter as pseudo-measurements.
+
+\paragraph{Non-holonomic constraint (NHC).} Wheels do not slide sideways, so the lateral body
+velocity is zero:
+\begin{equation}
+  0=-v_x\sin\theta+v_y\cos\theta+r,\qquad
+  \m H=\begin{bmatrix}0&0&-v_x\cos\theta-v_y\sin\theta&-\sin\theta&\cos\theta&0&0&0\end{bmatrix}.
+\end{equation}
+
+\paragraph{Zero-velocity update (ZUPT).} At rest, $\m 0=[v_x,\;v_y]\T+\m r$.
+
+\paragraph{Zero-angular-rate update (ZARU).} At rest the gyro reads its own bias, so the raw rate
+$\omega$ is a direct measurement of $b_\omega$:
+\begin{equation}
+  \omega=b_\omega+r,\qquad \m H=\begin{bmatrix}0&0&0&0&0&0&0&1\end{bmatrix}.
+\end{equation}
+
+\paragraph{Detecting rest.} A sliding window is declared still when the spread of the
+acceleration, its mean and the largest yaw rate are all small. The test on the mean matters:
+during steady acceleration the spread is also small, and a zero-velocity update there would
+cancel real motion.
+
+\section{Multirotor: 9- and 15-state filters}
+\label{sec:drone}
+
+\subsection{Frames and mechanisation}
+The world frame is north-east-down (NED) with $\m g=[0,\;0,\;9.819]\T\,\si{m/s^2}$. Attitude is
+given by roll $\phi$, pitch $\theta$ and yaw $\psi$ in ZYX order. An accelerometer
+measures specific force $\m f$, so
+\begin{equation}
+  \dot{\m p}=\m v,\qquad \dot{\m v}=\C\,(\m f-\m b_a)+\m g,\qquad
+  \begin{bmatrix}\dot\phi&\dot\theta&\dot\psi\end{bmatrix}\T=\m E\,(\m\omega-\m b_g),
+  \label{eq:mech}
+\end{equation}
+\begin{equation}
+  \C=\begin{bmatrix}
+  c_\psi c_\theta & c_\psi s_\theta s_\phi-s_\psi c_\phi & c_\psi s_\theta c_\phi+s_\psi s_\phi\\
+  s_\psi c_\theta & s_\psi s_\theta s_\phi+c_\psi c_\phi & s_\psi s_\theta c_\phi-c_\psi s_\phi\\
+  -s_\theta & c_\theta s_\phi & c_\theta c_\phi\end{bmatrix},\qquad
+  \m E=\begin{bmatrix}
+  1&s_\phi t_\theta&c_\phi t_\theta\\ 0&c_\phi&-s_\phi\\ 0&s_\phi/c_\theta&c_\phi/c_\theta
+  \end{bmatrix},
+\end{equation}
+where $c$, $s$ and $t$ denote cosine, sine and tangent. The nine-state filter omits the biases.
+
+\subsection{Extended filter (EKF-9, EKF-15)}
+With $\m x=[\m p,\m v,\m\alpha,\m b_a,\m b_g]$ and $\m\alpha=[\phi,\theta,\psi]\T$,
+\begin{equation}
+  \m F=\begin{bmatrix}
+  \I&\dt\,\I&\m 0&\m 0&\m 0\\[6pt]
+  \m 0&\I&\dt\,\dfrac{\partial(\C\hat{\m f})}{\partial\m\alpha}&-\dt\,\C&\m 0\\[10pt]
+  \m 0&\m 0&\I+\dt\,\dfrac{\partial(\m E\hat{\m\omega})}{\partial\m\alpha}&\m 0&-\dt\,\m E\\[8pt]
+  \m 0&\m 0&\m 0&\I&\m 0\\
+  \m 0&\m 0&\m 0&\m 0&\I\end{bmatrix},
+\end{equation}
+where $\hat{\m f}$ and $\hat{\m\omega}$ are bias-corrected. The upper-left $9\times9$ block is the
+Jacobian of the nine-state filter. The columns of $\partial(\C\hat{\m f})/\partial\m\alpha$ are
+$(\partial_\phi\C)\hat{\m f}$, $(\partial_\theta\C)\hat{\m f}$ and $(\partial_\psi\C)\hat{\m f}$.
+
+\subsection{Error-state filter (ESKF-15)}
+The nominal state follows \eqref{eq:mech}. The filter estimates a small error with a body-frame
+attitude error $\delta\m\vartheta$~\cite{madyastha2011eskf,sola2017quaternion}:
+\begin{equation}
+  \m F_\delta=\begin{bmatrix}
+  \I&\dt\,\I&\m 0&\m 0&\m 0\\
+  \m 0&\I&-\dt\,\C[\hat{\m f}]_\times&-\dt\,\C&\m 0\\
+  \m 0&\m 0&\I-\dt[\hat{\m\omega}]_\times&\m 0&-\dt\,\I\\
+  \m 0&\m 0&\m 0&\I&\m 0\\
+  \m 0&\m 0&\m 0&\m 0&\I\end{bmatrix}.
+\end{equation}
+After each update the error is added to the nominal state, with
+$\m\alpha\leftarrow\m\alpha+\m E\,\delta\m\vartheta$, and reset to zero.
+
+\subsection{Unscented filter (UKF-9)}
+The unscented filter~\cite{julier2004unscented} replaces Jacobians by $2n+1$ sigma points with
+$\alpha=0.3$, $\beta=2$ and $\kappa=0$. Angles need care: the mean of
+$\ang{179}$ and $\ang{-179}$ is $\ang{180}$, not $\ang{0}$. Angular means are therefore formed on
+the circle,
+$\bar\psi=\atantwo\!\big(\sum_i w_i\sin\psi_i,\ \sum_i w_i\cos\psi_i\big)$, and deviations are
+wrapped.
+
+\subsection{Measurements}
+\label{sec:dronemeas}
+GNSS observes $\m p$, the barometer observes altitude $-p_z$ (hence $-1$ on $p_z$ in the NED
+frame) and the magnetometer observes the yaw $\psi$.
+
+\paragraph{Late GNSS fixes.} A real receiver, like the one simulated with PX4, delivers a fix some
+time $\tau$ after it was measured. The vehicle has moved on by then, so the fix observes an
+earlier position:
+\begin{equation}
+  \m y=\m p-\tau\m v+\m r,\qquad \m H=\begin{bmatrix}\I&-\tau\,\I&\m 0&\m 0&\m 0\end{bmatrix}.
+  \label{eq:delay}
+\end{equation}
+This holds while the velocity changes little within $\tau$, here \SI{0.08}{s}.
+
+\paragraph{Implementation for PX4.} The ROS node uses the 15-state error-state filter in the
+east-north-up frame, with $\m g=[0,\;0,\;-9.81]\T\,\si{m/s^2}$. The attitude is kept as a unit
+quaternion $\m q$, and the correction is applied as
+$\m q\leftarrow\m q\otimes\exp(\delta\m\vartheta)$ rather than through $\m E$, which avoids the
+singularity of Euler angles.
+
+\section{Simulation set-up}
+
+\paragraph{Multirotor.} A 12-state rigid body with linear drag represents a \SI{0.5}{kg} QAV250
+frame and is integrated at \SI{200}{Hz}. It flies \SI{240}{s} through six waypoints on a
+\SI{100}{m} square, climbing to \SI{30}{m}. A cascaded controller uses only the estimate of the
+first filter and the gyro, never the truth, so an estimation error would show up in the flight
+itself. All filters receive the same sensor data. The noise values follow the Pixhawk~6C family and the
+M10 GNSS class (Table~\ref{tab:sensors}).
+
+\paragraph{Rover.} A planar robot drives laps of a square with pauses at the corners. Its sensors
+describe a smartphone: \SI{2}{m} GNSS noise per axis at \SI{5}{Hz}, a biased IMU at \SI{100}{Hz},
+heading at \SI{10}{Hz} and wheel speed with \SI{2}{\percent} slip at \SI{20}{Hz}.
+
+\begin{table}[htbp]
+\centering
+\caption{Sensors of the multirotor simulation. Noise is one standard deviation.}
+\label{tab:sensors}
+\begin{tabular}{llll}
+\toprule
+Sensor & Rate & Noise & Bias at start\\
+\midrule
+Accelerometer & \SI{200}{Hz} & \num{6.9e-4}\,\si{m/s^2/\sqrt{Hz}} & \SI{0.008}{m/s^2} (biased case \SI{0.10}{m/s^2})\\
+Gyroscope & \SI{200}{Hz} & \num{4.9e-5}\,\si{rad/s/\sqrt{Hz}} & \SI{0.005}{\degree/s} (biased case \SI{0.30}{\degree/s})\\
+GNSS & \SI{10}{Hz} & \SI{0.8}{m} horizontal, \SI{1.6}{m} vertical & none\\
+Barometer & \SI{20}{Hz} & \SI{0.35}{m} & none\\
+Magnetometer & \SI{20}{Hz} & \ang{2} & none\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{PX4 and Gazebo.} PX4 flies an Iris quadrotor in Gazebo Classic through a mean wind of
+\SI{2}{m/s} with one gust of \SI{5}{m/s}. The mission is a \SI{5}{m} square at \SI{2}{m} height. MAVROS delivers the
+IMU at about \SI{50}{Hz} and raw GNSS fixes at about \SI{3}{Hz}; Gazebo supplies the true state. Twenty-one
+flights were recorded. In seven of them PX4 navigated on an earlier version of the
+filter, which led to strong manoeuvres; these flights are kept because they are the hardest ones. For
+this report the raw sensor data of all flights were replayed through the current filter. Flights 1 to 5
+served to choose the noise settings and $\tau$, the other 16 to evaluate them.
+
+Unless stated otherwise, results are means over ten seeds. Position errors are root-mean-square norms, three-dimensional
+for the multirotor and two-dimensional for the rover; the first \SI{10}{s} of each flight are left out.
+
+\section{Robot system}
+
+The robot replaces the drones as the real-time platform. Since the S1 does not make its own sensor data
+available, an iPhone with the SensorLog app is fixed to it and streams JSON messages over
+Wi-Fi to a Raspberry~Pi~4. The Pi parses each sample, removes gravity and gyro bias, runs the
+filter of Section~\ref{sec:rover} and logs raw samples and estimates.
+
+\paragraph{Calibration.} After the phone has been placed, the pipeline waits for one second of
+stillness. The mean accelerometer reading then gives the direction of gravity, and the mean gyro
+reading its bias. From gravity it builds a rotation that levels the IMU, so a slightly tilted
+mount is acceptable. The one remaining parameter is the direction in which the phone points on
+the robot, which is \ang{-90} for these runs.
+
+\paragraph{Constraints.} NHC, ZUPT and ZARU act as described above. The square course is
+driven with a stop before each corner, which permits a further rule: while the yaw rate exceeds
+\SI{0.5}{rad/s}, the robot turns on the spot and does not translate.
+
+\paragraph{Recordings.} Sixteen runs from 4 to 16 September 2025 are published: six at
+standstill, two with repeated laps and eight around a small square, with
+legs of \SIrange{0.2}{0.4}{m} according to the filter. The length actually driven was not recorded. The phone reported a GNSS accuracy of \SIrange{5}{22}{m}, far more than the size of
+the course. GNSS would therefore add noise and no information, and the evaluation runs in a local
+frame that starts at the robot.
+
+\section{Results}
+
+\subsection{Multirotor}
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{drone_mission.png}
+\caption{One simulated mission, seed 1. Left and centre: truth, GNSS fixes and the EKF-9 estimate
+that the controller flies on. Right: north position error with the $3\sigma$ bound that the filter
+predicts for itself.}
+\label{fig:mission}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\caption{Multirotor filters, mean of ten seeded missions. The time is per \SI{5}{ms} IMU step in GNU
+Octave and is meaningful as a ratio.}
+\label{tab:drone}
+\begin{tabular}{lcccccc}
+\toprule
+& Position & Velocity & Tilt & Yaw & Inside $3\sigma$ & Time\\
+Filter & (m) & (m/s) & (deg) & (deg) & (\%) & (ms)\\
+\midrule
+\multicolumn{7}{l}{\emph{Calibrated IMU; raw GNSS \SI{1.95}{m}}}\\
+EKF-9 & 0.332 & 0.159 & 0.22 & 0.20 & 99.9 & 0.56\\
+UKF-9 & 0.332 & 0.159 & 0.22 & 0.20 & 99.9 & 3.27\\
+EKF-15 & 0.333 & 0.160 & 0.22 & 0.20 & 99.9 & 1.06\\
+ESKF-15 & 0.333 & 0.160 & 0.22 & 0.20 & 99.9 & 0.89\\
+\midrule
+\multicolumn{7}{l}{\emph{Uncalibrated IMU; raw GNSS \SI{1.95}{m}}}\\
+EKF-9 & 0.728 & 0.647 & 1.71 & 0.63 & 69.9 & 0.47\\
+EKF-15 & 0.338 & 0.169 & 0.37 & 0.21 & 99.9 & 0.97\\
+ESKF-15 & 0.338 & 0.169 & 0.38 & 0.21 & 99.9 & 0.82\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+All ten missions reach every waypoint in both scenarios. With a calibrated IMU the four filters agree
+to within millimetres (Table~\ref{tab:drone}, Figure~\ref{fig:filters}). The errors stay small enough
+between updates for the linearisation to be adequate, so the extra cost of the unscented filter, a factor of six,
+buys nothing. The position error lies inside the predicted $3\sigma$ bound for \SI{99.9}{\percent} of the
+time (Figure~\ref{fig:mission}).
+
+The picture changes with an uncalibrated IMU. The nine-state filter has no place to put the sensor
+biases, and they appear as a tilt error of \ang{1.7} and a position error of \SI{0.73}{m}. It is
+also overconfident: only \SI{70}{\percent} of the errors lie inside its $3\sigma$ bound. Both
+15-state filters return to nearly the accuracy of the calibrated case. The extended and
+the error-state formulation perform alike here; the error-state filter is slightly faster and is
+the better choice for large attitude changes, since its attitude error stays close to zero. In this
+scenario the EKF-15 closes the control loop.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{drone_filter_comparison.png}
+\caption{Position and tilt errors of ten missions per filter; the bar marks the mean.}
+\label{fig:filters}
+\end{figure}
+
+\subsection{PX4 and Gazebo}
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{px4_flights.png}
+\caption{Error-state filter on PX4 flights. Left and centre: evaluation flight 6
+and its position error. Right: all 16 evaluation flights; the bar marks the median.}
+\label{fig:px4}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\caption{Error-state filter on recorded PX4 flights: median and range over flights. RMSE from
+\SI{5}{s} after take-off.}
+\label{tab:px4}
+\begin{tabular}{lcc}
+\toprule
+& Evaluation, 16 flights & Tuning, 5 flights\\
+\midrule
+Position, last GNSS fix held (m) & 0.32 (0.18 to 0.73) & 0.34 (0.32 to 0.85)\\
+Position, filter (m) & 0.08 (0.07 to 0.22) & 0.11 (0.07 to 0.21)\\
+Velocity, filter (m/s) & 0.15 (0.08 to 0.68) & 0.24 (0.11 to 0.48)\\
+Tilt, filter (deg) & 2.1 (1.4 to 3.4) & not recorded\\
+Yaw, filter (deg) & 1.7 (1.5 to 7.1) & not recorded\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+With three fixes per second the task differs from the first simulation. Each simulated fix is accurate to
+about \SI{0.1}{m}, but the vehicle moves up to a metre or more before the next one arrives. The filter
+bridges this gap with the IMU and reduces the error by a factor of four
+(Figure~\ref{fig:px4}, Table~\ref{tab:px4}). Two choices matter
+most. The first is the balance between IMU and GNSS noise: overstating the GNSS noise at about
+\SI{1}{m} raises the median error to \SI{0.20}{m}, and combined with an optimistic IMU noise
+(\SI{0.1}{m/s^2/\sqrt{Hz}}) to \SI{1.6}{m}. The second is the delay: with $\tau=0$ the
+median error is \SI{0.13}{m}. The largest errors
+occur in the flight with the strongest manoeuvre, where the \SI{50}{Hz} IMU stream undersamples the motion.
+
+\FloatBarrier
+\subsection{Rover in simulation}
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{rover_ablation.png}
+\caption{Left: one simulated drive. Right: position error as aiding sources are added, ten seeds
+(dots) and their mean (bar).}
+\label{fig:rover}
+\end{figure}
+
+The raw GNSS error of \SI{2.82}{m} falls to \SI{0.77}{m} when the IMU is fused. A heading
+sensor hardly changes the position (\SI{0.76}{m}), but it reduces the heading error from
+\ang{5.8} to \ang{0.5}, which the next step needs: motion constraints act in the
+direction in which the robot points. They bring the error to \SI{0.44}{m} without any extra
+sensor, and wheel odometry brings it to \SI{0.19}{m} (Figure~\ref{fig:rover}).
+
+\FloatBarrier
+\subsection{Robot}
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{robot_square_course.png}
+\caption{Robot runs. Left and centre: path and heading of the run of 16 September, 11:37,
+reconstructed from the phone IMU. Right: distance between the start and end of the estimated path
+for all eight square runs, on a logarithmic scale; the bar marks the median.}
+\label{fig:robot}
+\end{figure}
+
+There was no motion-capture system, so three internal checks replace ground truth.
+
+\begin{table}[htbp]
+\centering
+\caption{Checks on the recorded robot runs.}
+\label{tab:robot}
+\begin{tabular}{lll}
+\toprule
+Check & Data & Result\\
+\midrule
+Loop closure, full filter & 8 square runs & \SIrange{0.02}{0.20}{m}, median \SI{0.11}{m}\\
+Loop closure, without turn rule & same runs & \SIrange{0.02}{0.37}{m}, median \SI{0.16}{m}\\
+Loop closure, IMU only & same runs & \SIrange{7.4}{20.7}{m}, median \SI{11}{m}\\
+Turn angle, \ang{90} for a square & 26 corners & \ang{87.8} mean, \ang{1.3} standard deviation\\
+Heading change at rest & 6 standstill runs & at most \ang{0.03} in \SIrange{17}{50}{s}\\
+Update rate on the Raspberry Pi & 16 live logs & \SIrange{46.9}{47.9}{Hz}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The constraints reduce the closure error by two orders of magnitude (Figure~\ref{fig:robot}). The
+corner angles repeat within about one degree and lie \ang{2} below \ang{90}, which can come from
+the gyro scale, from the robot, or from both. The estimated path shows short overshoots at the end of
+some legs: acceleration errors accumulate while the robot drives and are removed when it stops.
+
+\section{Limitations}
+\begin{itemize}
+  \item The robot runs have no external ground truth. Loop closure shows that drift is bounded, but
+  it does not prove the shape or the size of the path, and it assumes that the robot returned to
+  its starting point.
+  \item The update rate was measured live, but the version that ran on the robot was not yet accurate: it ended
+  most runs one to five metres from the start. The path results come from replaying the
+  same raw recordings with the refined code, which has not been run live on the robot.
+  \item The zero-velocity updates hold the position at rest by design. The standstill runs therefore
+  test the heading and the rest detector rather than the position.
+  \item The magnetometer was logged but is not fused in the robot results. Its uncalibrated reading on the
+  robot lies between \SI{140}{} and \SI{260}{\micro T}, several times the magnetic field of the Earth, so it
+  needs hard- and soft-iron calibration first.
+  \item In the first simulation the filters know the true noise levels, and the GNSS errors are white.
+  Multipath and correlated errors would increase the error in practice.
+  \item The PX4 results come from replay. The current filter has not yet been flown in the loop, and
+  its noise settings are cautious: the errors are smaller than the filter predicts.
+  \item The simulation figures were computed with the code of this
+  repository. Seeds are fixed, so they can be reproduced.
+\end{itemize}
+
+\section{Conclusion}
+The same principle holds on both platforms: a fast inertial prediction, corrected by every piece of
+slower information. In the air, that information is absolute positioning, and a plain extended filter
+is sufficient once IMU biases are part of the state. On the ground, at a scale where satellite
+positioning cannot help, knowledge of how the robot moves takes its place. The repository
+lists the steps that lead from here to a flight test in \file{docs/next_steps.md}.
+
+\appendix
+\section{Joseph form}
+\label{app:joseph}
+Expanding \eqref{eq:joseph} and inserting $\m S=\m H\m P^-\m H\T+\m R$ gives
+\begin{equation}
+  \m P=\m P^--\m K\m H\m P^--\m P^-\m H\T\m K\T+\m K\m S\m K\T .
+\end{equation}
+For the optimal gain, $\m K\m H\m P^-=\m P^-\m H\T\m K\T=\m K\m S\m K\T$, so
+$\m P=\m P^--\m K\m S\m K\T=(\I-\m K\m H)\m P^-$. The forms agree in exact arithmetic. The Joseph
+form is a sum of two positive semi-definite terms, so it remains a valid covariance under
+rounding and for gains that are not optimal.
+
+\nocite{*}
+\bibliographystyle{ieeetr}
+\bibliography{references}
+\end{document}

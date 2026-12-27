@@ -1,0 +1,15 @@
+cff-version: 1.2.0
+title: "Kalman Filter Sensor Fusion for Drone and Rover State Estimation"
+message: "If you use this work, please cite it as below."
+type: software
+authors:
+  - family-names: Akyürek
+    given-names: Tuna
+    affiliation: Boğaziçi University
+repository-code: "https://github.com/tunaakyurek/ekf-sensor-fusion-drone-rover"
+keywords:
+  - extended Kalman filter
+  - sensor fusion
+  - state estimation
+  - inertial navigation
+  - mobile robotics

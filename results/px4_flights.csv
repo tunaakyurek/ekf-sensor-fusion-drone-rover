@@ -1,0 +1,22 @@
+flight,use,autopilot_source,position_rmse_m,held_gnss_rmse_m,largest_error_m,velocity_rmse_mps,inside_3sigma_pct,tilt_rmse_deg,yaw_rmse_deg
+flight_01,tuning,not recorded,0.074,0.333,0.22,0.108,100.0,,
+flight_02,tuning,external,0.212,0.497,1.70,0.481,98.0,,
+flight_03,tuning,external,0.109,0.315,0.54,0.240,100.0,,
+flight_04,tuning,external,0.146,0.847,0.98,0.377,99.2,,
+flight_05,tuning,observer,0.082,0.335,0.33,0.160,100.0,,
+flight_06,evaluation,observer,0.078,0.319,0.32,0.171,100.0,2.08,1.77
+flight_07,evaluation,observer,0.077,0.334,0.30,0.128,100.0,1.66,1.54
+flight_08,evaluation,external,0.074,0.305,0.45,0.144,100.0,2.21,2.24
+flight_09,evaluation,external,0.079,0.291,0.65,0.171,100.0,2.27,2.59
+flight_10,evaluation,external,0.068,0.179,0.72,0.148,99.9,2.09,2.74
+flight_11,evaluation,external,0.097,0.301,0.91,0.288,99.7,2.11,2.99
+flight_12,evaluation,external,0.216,0.732,2.06,0.679,98.4,3.35,7.07
+flight_13,evaluation,observer,0.084,0.338,0.36,0.170,100.0,2.25,1.53
+flight_14,evaluation,observer,0.079,0.283,0.48,0.161,99.9,2.15,1.74
+flight_15,evaluation,observer,0.081,0.330,0.45,0.157,100.0,1.94,1.55
+flight_16,evaluation,observer,0.084,0.328,0.44,0.152,100.0,1.83,1.48
+flight_17,evaluation,observer,0.076,0.334,0.29,0.114,100.0,1.56,1.57
+flight_18,evaluation,observer,0.072,0.327,0.33,0.113,100.0,2.00,1.73
+flight_19,evaluation,observer,0.073,0.271,0.35,0.122,100.0,2.05,1.53
+flight_20,evaluation,observer,0.082,0.317,0.40,0.159,100.0,2.39,1.64
+flight_21,evaluation,observer,0.068,0.321,0.23,0.079,100.0,1.43,1.56

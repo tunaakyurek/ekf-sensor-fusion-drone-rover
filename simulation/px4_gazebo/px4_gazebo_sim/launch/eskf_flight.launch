@@ -1,0 +1,27 @@
+<launch>
+  <!-- One simulated flight: PX4, Gazebo, MAVROS, the error-state filter and a square mission. -->
+  <arg name="world" default="windy"/>              <!-- windy | calm -->
+  <arg name="drive_autopilot" default="false"/>    <!-- true: PX4 flies on the filter's estimate -->
+  <arg name="output" default="~/px4_flights"/>
+  <arg name="gui" default="true"/>
+  <arg name="rviz" default="true"/>
+
+  <include file="$(find px4)/launch/mavros_posix_sitl.launch">
+    <arg name="world" value="$(find px4_gazebo_sim)/worlds/$(arg world).world"/>
+    <arg name="vehicle" value="iris"/>
+    <arg name="gui" value="$(arg gui)"/>
+    <arg name="respawn_mavros" value="true"/>
+  </include>
+
+  <node pkg="px4_gazebo_sim" type="eskf_node.py" name="eskf" output="screen">
+    <param name="drive_autopilot" value="$(arg drive_autopilot)"/>
+  </node>
+  <node pkg="px4_gazebo_sim" type="use_external_estimate.py" name="use_external_estimate"
+        output="screen" if="$(arg drive_autopilot)"/>
+  <node pkg="px4_gazebo_sim" type="flight_recorder.py" name="flight_recorder" output="screen">
+    <param name="output" value="$(arg output)"/>
+  </node>
+  <node pkg="px4_gazebo_sim" type="offboard_mission.py" name="offboard_mission" output="screen"/>
+  <node pkg="rviz" type="rviz" name="rviz" if="$(arg rviz)"
+        args="-d $(find px4_gazebo_sim)/config/flight.rviz"/>
+</launch>
